@@ -3,12 +3,10 @@
 <script lang="ts">
 	import { useCompCtx } from "./ctx.svelte.js";
 	const ctx = useCompCtx();
-	// Space in pixels around a tag's text, and between a label and its line.
-	const TAG_PADDING = 5;
+	// Space in pixels between a label and its line.
 	const LABEL_OFFSET = 4;
 	const plotRight = $derived(ctx.marginLeft + ctx.plotWidth);
 	const priceBottom = $derived(ctx.marginTop + ctx.priceHeight);
-	const tagHeight = $derived(ctx.tagHeight);
 
 	/** Top and bottom of a level's band, centered on its line and kept inside the price pane; flat for a plain line. */
 	function getBand(lineY: number, size: number | undefined) {
@@ -17,7 +15,7 @@
 	}
 </script>
 
-<!-- Dashed lines mark levels, since they are thresholds rather than data; each running level gets a price tag on the axis. -->
+<!-- Dashed lines mark levels, since they are thresholds rather than data; the price axis view tags each running level. -->
 <g class="candlestickChartLevels">
 	<!-- User levels across their span, unless a `level` snippet draws them. -->
 	{#if !ctx.level}
@@ -37,15 +35,11 @@
 			</g>
 		{/each}
 	{/if}
-	<!-- Tags for running levels, position lines, and the last price; position lines only borrow the tag, since the positions part draws their lines across their zones. -->
+	<!-- The latest close gets a dotted line across the plot; the price axis view draws its tag and every level's. -->
 	{#each ctx.levelTags as level (level.position)}
-		<g style:--candlestick-chart-series-color={level.color}>
-			{#if level.isLast && level.placement === "inside"}
-				<line class="candlestickChartLevelLine" x1={ctx.marginLeft} x2={plotRight} y1={level.lineY} y2={level.lineY} data-last />
-			{/if}
-			<rect class="candlestickChartLevelTag" x={plotRight + 1} y={level.tagY - tagHeight / 2} width={ctx.measureText([level.text]) + TAG_PADDING * 2} height={tagHeight} />
-			<text class="candlestickChartLevelText" x={plotRight + 1 + TAG_PADDING} y={level.tagY} dominant-baseline="middle">{level.text}</text>
-		</g>
+		{#if level.isLast && level.placement === "inside"}
+			<line class="candlestickChartLevelLine" x1={ctx.marginLeft} x2={plotRight} y1={level.lineY} y2={level.lineY} style:--candlestick-chart-series-color={level.color} data-last />
+		{/if}
 	{/each}
 </g>
 
@@ -79,19 +73,6 @@
 	/* Level name; text stays in text colors */
 	.candlestickChartLevelLabel {
 		fill: var(--muted-foreground);
-		font-size: inherit;
-	}
-
-	/* Axis tag outlined in the level color */
-	.candlestickChartLevelTag {
-		fill: var(--popover);
-		rx: var(--radius-xs);
-		stroke: var(--candlestick-chart-series-color);
-		stroke-width: 1px;
-	}
-
-	.candlestickChartLevelText {
-		fill: var(--popover-foreground);
 		font-size: inherit;
 	}
 </style>

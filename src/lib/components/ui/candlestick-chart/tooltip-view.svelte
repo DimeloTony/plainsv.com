@@ -19,9 +19,9 @@
 		["Low", ctx.formatPriceValue(candle.low)],
 		["Close", ctx.formatPriceValue(candle.close)],
 	]);
-	// Sit beside the candle, near the top of the price pane, and flip left when the right side has no room.
+	// Sit beside the candle, near the top of the price pane, flip left when the right side has no room, and stay off a left price axis.
 	const anchorX = $derived(ctx.x(ctx.activeIndex));
-	const left = $derived(Math.max(0, anchorX + OFFSET + tooltipWidth > ctx.marginLeft + ctx.plotWidth ? anchorX - OFFSET - tooltipWidth : anchorX + OFFSET));
+	const left = $derived(Math.max(ctx.marginLeft, anchorX + OFFSET + tooltipWidth > ctx.marginLeft + ctx.plotWidth ? anchorX - OFFSET - tooltipWidth : anchorX + OFFSET));
 	const top = $derived(Math.min(ctx.marginTop + 4, Math.max(0, ctx.height - tooltipHeight)));
 </script>
 

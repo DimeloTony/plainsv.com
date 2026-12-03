@@ -4,7 +4,7 @@ import { getBollinger, getEma, getSma, getVwap } from "./indicators.js";
 import { snapPrice } from "./positions.js";
 import { formatFullTime, getMedianGap, getTimeTicks, getZonedTime, isInWindow, isIntraday, parseClock, toTimestamp } from "./time.js";
 import type { IndicatorSeries } from "./indicators.js";
-import type { Candle, CandleMarker, Indicator, IndicatorValue, InfoProps, LegendProps, PositionChange, PriceLevel, Props, TimeHighlight, TooltipProps, TradePosition, TradingSession } from "./index.js";
+import type { Candle, CandleMarker, CrosshairProps, Indicator, IndicatorValue, InfoProps, LegendProps, PositionChange, PriceAxisProps, PriceLevel, PriceTagSnippetProps, Props, TimeAxisProps, TimeHighlight, TooltipProps, TradePosition, TradingSession } from "./index.js";
 
 const CONTEXT_ID = "candlestick-chart-context";
 // Space in pixels between the plot and its labels, and around a tag's text.
@@ -84,6 +84,8 @@ class UseCompCtx {
 	grid = $state(true);
 	/** Whether the latest close gets a line and tag */
 	lastPrice = $state(true);
+	/** Chart's `priceAxis` prop: the side of the price axis, or false without it */
+	priceAxisProp: NonNullable<Props["priceAxis"]> = $state("right");
 	/** Whether the volume pane shows */
 	showVolume = $state(true);
 	/** Visible range set by zooming and panning; null shows the latest candles that fit */
@@ -106,6 +108,12 @@ class UseCompCtx {
 	infoPart: InfoProps | null = $state.raw(null);
 	/** Settings of the `CandlestickChartLegend` part; null while it is left out */
 	legendPart: LegendProps | null = $state.raw(null);
+	/** Settings of the `CandlestickChartPriceAxis` part; null while it is left out, which keeps the default look */
+	priceAxisPart: PriceAxisProps | null = $state.raw(null);
+	/** Settings of the `CandlestickChartTimeAxis` part; null while it is left out, which keeps the default look */
+	timeAxisPart: TimeAxisProps | null = $state.raw(null);
+	/** Settings of the `CandlestickChartCrosshair` part; null while it is left out, which keeps the default look */
+	crosshairPart: CrosshairProps | null = $state.raw(null);
 	/** Called with the visible range */
 	onRangeChange?: Props["onRangeChange"];
 	/** Called with the hidden indicator labels */
@@ -116,8 +124,14 @@ class UseCompCtx {
 	width = $state(0);
 	/** Plot height in pixels */
 	height = $state(0);
-	/** Axis text size in pixels, read from CSS */
+	/** Chart text size in pixels, read from CSS */
 	fontSize = $state(12);
+	/** Price axis text size in pixels, read from CSS, so the price axis part's `size` sizes its column */
+	priceFontSize = $state(12);
+	/** Time axis text size in pixels, read from CSS, so the time axis part's `size` sizes its row */
+	timeFontSize = $state(12);
+	/** Width in pixels of the crosshair's time tag as drawn, so it stays inside the plot; 0 until it is measured */
+	timeTagWidth = $state(0);
 	/** Height in pixels of the candle info, so an overlay legend sits under it; 0 while it is off */
 	infoHeight = $state(0);
 	/** Index of the hovered or focused candle; -1 while none is */
@@ -195,16 +209,31 @@ class UseCompCtx {
 	levelSpans = $derived(this.shownLevels.map((level) => this.getLevelSpan(level)));
 	/** Markers outside the hidden groups */
 	shownMarkers = $derived(this.markers.filter((marker) => !marker.group || !this.hiddenGroups.includes(marker.group)));
+	/** Side of the price axis, where the price axis part's `side` overrides the chart's; false without it */
+	priceAxis = $derived(this.priceAxisProp === false ? false : (this.priceAxisPart?.side ?? this.priceAxisProp));
 	/** Pixels above the plot; leaves room for half of the top price label */
-	marginTop = $derived(Math.ceil(this.fontSize / 2) + 4);
-	/** Pixels left of the plot */
-	marginLeft = 0;
-	/** Pixels right of the plot for the price axis, sized for the widest price in the data and every level, so zooming and hiding groups never shift it */
-	marginRight = $derived(this.measureText([...this.data.flatMap((candle) => [candle.high, candle.low]), ...this.levels.map((level) => level.price), ...this.positions.flatMap((position) => [position.entry, position.target ?? 0, position.stop ?? 0]), 0].map((price) => `▲ ${this.formatPriceValue(price)}`)) + TICK_PADDING * 2 + this.fontSize / 2);
+	marginTop = $derived(Math.ceil(this.priceFontSize / 2) + 4);
+	/** Width of the price axis, sized for the widest price in the data and every level, so zooming and hiding groups never shift it; 0 without the axis, so the candles take its width */
+	priceAxisWidth = $derived(
+		!this.priceAxis
+			? 0
+			: this.measureText(
+					[...this.data.flatMap((candle) => [candle.high, candle.low]), ...this.levels.map((level) => level.price), ...this.positions.flatMap((position) => [position.entry, position.target ?? 0, position.stop ?? 0]), 0].map((price) => `▲ ${this.formatPriceValue(price)}`),
+					this.priceFontSize,
+				) +
+					TICK_PADDING * 2 +
+					this.priceFontSize / 2,
+	);
+	/** Pixels left of the plot, for a left price axis */
+	marginLeft = $derived(this.priceAxis === "left" ? this.priceAxisWidth : 0);
+	/** Pixels right of the plot, for a right price axis */
+	marginRight = $derived(this.priceAxis === "right" ? this.priceAxisWidth : 0);
 	/** Height of the time axis under the plot */
-	timeAxisHeight = $derived(Math.ceil(this.fontSize * 1.5) + TICK_PADDING);
+	timeAxisHeight = $derived(Math.ceil(this.timeFontSize * 1.5) + TICK_PADDING);
 	/** Width of the plot */
 	plotWidth = $derived(Math.max(0, this.width - this.marginLeft - this.marginRight));
+	/** Plot edge the price axis sits against: the left edge for a left axis, and the right edge otherwise */
+	priceAxisX = $derived(this.priceAxis === "left" ? this.marginLeft : this.marginLeft + this.plotWidth);
 	/** Height of both panes together */
 	panesHeight = $derived(Math.max(0, this.height - this.marginTop - this.timeAxisHeight));
 	/** Height of the volume pane; 0 when it is hidden */
@@ -301,8 +330,10 @@ class UseCompCtx {
 	});
 	/** Highest volume on screen */
 	maxVolume = $derived(Math.max(1, ...this.visibleIndexes.map((index) => this.data[index].volume ?? 0)));
-	/** Height of a tag on an axis */
+	/** Height of a tag in the chart's text, such as a marker's */
 	tagHeight = $derived(this.fontSize + TAG_PADDING);
+	/** Height of a tag on the price axis, in the price axis text */
+	priceTagHeight = $derived(this.priceFontSize + TAG_PADDING);
 	/** Height of the crosshair's horizontal line: the pointer inside the price pane, else the active candle's close */
 	crosshairY = $derived.by(() => {
 		const candle = this.data[this.activeIndex];
@@ -314,7 +345,7 @@ class UseCompCtx {
 		// If no candle is active: there is no tag.
 		if (!this.data[this.activeIndex]) return null;
 		const text = this.formatCandleTime(this.activeIndex);
-		const width = this.measureText([text]) + TAG_PADDING * 2;
+		const width = this.timeTagWidth || this.measureText([text]) + TAG_PADDING * 2;
 		const x = Math.min(Math.max(this.x(this.activeIndex) - width / 2, this.marginLeft), this.marginLeft + this.plotWidth - width);
 		return { text, x, width };
 	});
@@ -331,8 +362,8 @@ class UseCompCtx {
 		const all = [...runningLevels, ...positionLevels, ...lastLevel];
 		const tags = all.map((level, position) => {
 			// Levels off screen pin to the nearest edge with an arrow toward them.
-			const placement = level.price > max ? "above" : level.price < min ? "below" : "inside";
-			const lineY = placement === "above" ? this.marginTop + this.tagHeight / 2 : placement === "below" ? this.marginTop + this.priceHeight - this.tagHeight / 2 : this.priceToY(level.price);
+			const placement: PriceTagSnippetProps["placement"] = level.price > max ? "above" : level.price < min ? "below" : "inside";
+			const lineY = placement === "above" ? this.marginTop + this.priceTagHeight / 2 : placement === "below" ? this.marginTop + this.priceHeight - this.priceTagHeight / 2 : this.priceToY(level.price);
 			const text = `${placement === "above" ? "▲ " : placement === "below" ? "▼ " : ""}${this.formatPriceValue(level.price)}`;
 			return { ...level, position, placement, lineY, tagY: lineY, text, color: this.levelColor(level), isPosition: position >= runningLevels.length && position < runningLevels.length + positionLevels.length, isLast: lastLevel.length > 0 && position === all.length - 1 };
 		});
@@ -340,7 +371,7 @@ class UseCompCtx {
 		const sorted = tags.toSorted((a, b) => a.lineY - b.lineY);
 		for (const [index, tag] of sorted.entries()) {
 			const above = sorted[index - 1];
-			if (above && tag.tagY - above.tagY < this.tagHeight) tag.tagY = above.tagY + this.tagHeight;
+			if (above && tag.tagY - above.tagY < this.priceTagHeight) tag.tagY = above.tagY + this.priceTagHeight;
 		}
 		return tags;
 	});
@@ -365,7 +396,7 @@ class UseCompCtx {
 	priceTagYs = $derived([...(this.timeTag ? [this.crosshairY] : []), ...this.levelTags.map((tag) => tag.tagY)]);
 	/** Time ticks on calendar boundaries, spaced so labels never overlap */
 	timeTicks = $derived.by(() => {
-		const minGap = this.measureText([this.intraday ? "00:00" : "Sep 30"]) + TIME_LABEL_GAP;
+		const minGap = this.measureText([this.intraday ? "00:00" : "Sep 30"], this.timeFontSize) + TIME_LABEL_GAP;
 		let lastX = -Infinity;
 		// Past the latest candle, the axis continues at the typical candle interval.
 		const last = this.times.length - 1;
@@ -375,13 +406,15 @@ class UseCompCtx {
 		const zoned = [...this.zoned, ...futureTimes.map((time) => getZonedTime(time, this.zone))];
 		const first = Math.max(0, Math.floor(this.view[0]));
 		const indexes = Array.from({ length: Math.max(0, Math.min(times.length, end) - first) }, (_, offset) => first + offset);
-		return getTimeTicks(times, zoned, indexes, this.plotWidth, minGap, this.zone).filter(({ index }) => {
+		const ticks = getTimeTicks(times, zoned, indexes, this.plotWidth, minGap, this.zone).filter(({ index }) => {
 			const x = this.x(index);
 			// If the tick crowds the one before it: skip it.
 			if (x - lastX < minGap) return false;
 			lastX = x;
 			return true;
 		});
+		// Each tick keeps its time, so a custom `tick` snippet can format it, past the latest candle too.
+		return ticks.map((tick) => ({ ...tick, time: new Date(times[tick.index]) }));
 	});
 
 	// Set default data
@@ -413,9 +446,9 @@ class UseCompCtx {
 		return { label: indicator.label ?? `${indicator.type.toUpperCase()} ${indicator.period}`, color, line, bands: [], breaks: [] };
 	}
 
-	/** Estimates the pixel width of the longest text, from the axis font size. */
-	measureText(texts: string[]) {
-		return Math.ceil(Math.max(0, ...texts.map((text) => text.length)) * this.fontSize * 0.6);
+	/** Estimates the pixel width of the longest text, from a text size in pixels, the chart's by default. */
+	measureText(texts: string[], fontSize: number = this.fontSize) {
+		return Math.ceil(Math.max(0, ...texts.map((text) => text.length)) * fontSize * 0.6);
 	}
 
 	/** Formats a price. */
@@ -723,7 +756,7 @@ class UseCompCtx {
 	}
 }
 
-export type CompCtxProps = Pick<InstanceType<typeof UseCompCtx>, "data" | "levels" | "level" | "indicators" | "markers" | "marker" | "positions" | "onPositionsChange" | "onPositionCancel" | "onPositionConfirm" | "confirmCancel" | "priceStep" | "sessions" | "highlights" | "timeZone" | "scale" | "grid" | "lastPrice" | "showVolume" | "range" | "hidden" | "hiddenGroups" | "variant" | "formatPrice" | "formatTime" | "formatVolume" | "onRangeChange" | "onHiddenIndicatorsChange" | "onHiddenGroupsChange">;
+export type CompCtxProps = Pick<InstanceType<typeof UseCompCtx>, "data" | "levels" | "level" | "indicators" | "markers" | "marker" | "positions" | "onPositionsChange" | "onPositionCancel" | "onPositionConfirm" | "confirmCancel" | "priceStep" | "sessions" | "highlights" | "timeZone" | "scale" | "grid" | "lastPrice" | "priceAxisProp" | "showVolume" | "range" | "hidden" | "hiddenGroups" | "variant" | "formatPrice" | "formatTime" | "formatVolume" | "onRangeChange" | "onHiddenIndicatorsChange" | "onHiddenGroupsChange">;
 
 export const setCompCtx = (props: CompCtxProps) => setContext(CONTEXT_ID, new UseCompCtx(props));
 

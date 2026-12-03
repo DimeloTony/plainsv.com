@@ -23,7 +23,7 @@
 	/** Live preview for one section of the candlestick chart docs */
 	interface Props {
 		/** Which example to render, matching a file in `./demos` */
-		name?: "preview" | "sessions" | "highlights" | "live" | "levels" | "level-snippet" | "info" | "parts" | "ready" | "legend-variants" | "position-stages" | "vwap" | "averages" | "bollinger" | "volume" | "zoom" | "variant" | "colors" | "grid" | "format" | "tooltip" | "groups" | "markers" | "sentiment" | "marker-snippet" | "positions" | "legend-scroll" | "sizes" | "table";
+		name?: "preview" | "sessions" | "highlights" | "live" | "levels" | "level-snippet" | "info" | "parts" | "ready" | "legend-variants" | "position-stages" | "vwap" | "averages" | "bollinger" | "volume" | "zoom" | "variant" | "colors" | "grid" | "price-axis" | "axis-variants" | "axis-snippets" | "format" | "tooltip" | "groups" | "markers" | "sentiment" | "marker-snippet" | "positions" | "legend-scroll" | "sizes" | "table";
 	}
 </script>
 

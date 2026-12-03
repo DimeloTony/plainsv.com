@@ -9,18 +9,20 @@
 	import LevelLines from "./level-lines.svelte";
 	import Positions from "./positions.svelte";
 	import PositionHandles from "./position-handles.svelte";
-	import Crosshair from "./crosshair.svelte";
+	import CrosshairLines from "./crosshair-lines.svelte";
+	import CrosshairView from "./crosshair-view.svelte";
 	import TooltipView from "./tooltip-view.svelte";
 	import InfoView from "./info-view.svelte";
 	import LegendView from "./legend-view.svelte";
-	import PriceAxis from "./price-axis.svelte";
+	import PriceAxisView from "./price-axis-view.svelte";
+	import TimeAxisView from "./time-axis-view.svelte";
 	import Table from "./table.svelte";
 	import { untrack } from "svelte";
 	import { setCompCtx } from "./ctx.svelte.js";
 	import type { Attachment } from "svelte/attachments";
 	import type { Props } from "./index.js";
 	import type { CompCtxProps } from "./ctx.svelte.js";
-	let { data, levels = [], level, indicators = [], markers = [], marker, positions = $bindable([]), onPositionsChange, onPositionCancel, onPositionConfirm, confirmCancel = true, priceStep = 0.01, sessions = [], highlights = [], timeZone = "", volume, range = $bindable(), onRangeChange, gestures = "page", ready = $bindable(false), onReadyChange, hiddenIndicators = $bindable([]), onHiddenIndicatorsChange, hiddenGroups = $bindable([]), onHiddenGroupsChange, variant = "solid", scale = "linear", grid = true, lastPrice = true, size = "md", formatPrice, formatTime, formatVolume, table = false, label = "Candlestick chart", children, class: className, ...props }: Props = $props();
+	let { data, levels = [], level, indicators = [], markers = [], marker, positions = $bindable([]), onPositionsChange, onPositionCancel, onPositionConfirm, confirmCancel = true, priceStep = 0.01, sessions = [], highlights = [], timeZone = "", volume, range = $bindable(), onRangeChange, gestures = "page", ready = $bindable(false), onReadyChange, hiddenIndicators = $bindable([]), onHiddenIndicatorsChange, hiddenGroups = $bindable([]), onHiddenGroupsChange, variant = "solid", scale = "linear", grid = true, lastPrice = true, priceAxis = "right", size = "md", formatPrice, formatTime, formatVolume, table = false, label = "Candlestick chart", children, class: className, ...props }: Props = $props();
 	// Pixels a pointer must move before a press becomes a drag, so clicks still click.
 	const DRAG_THRESHOLD = 3;
 	// Milliseconds a finger must hold still before it reads candles, long enough that a slow drag still pans, and pixels it may jitter meanwhile before it pans instead.
@@ -35,13 +37,17 @@
 	const KEY_PRICE_PAN_SHARE = 0.1;
 	const clipId = $props.id();
 	const showVolume = $derived(volume ?? data.some((candle) => typeof candle.volume === "number"));
-	const contextData: Omit<CompCtxProps, "range" | "hidden" | "hiddenGroups" | "positions"> = $derived({ data, levels, level, indicators, markers, marker, onPositionsChange, onPositionCancel, onPositionConfirm, confirmCancel, priceStep, sessions, highlights, timeZone, scale, grid, lastPrice, showVolume, variant, formatPrice, formatTime, formatVolume, onRangeChange, onHiddenIndicatorsChange, onHiddenGroupsChange });
+	const contextData: Omit<CompCtxProps, "range" | "hidden" | "hiddenGroups" | "positions"> = $derived({ data, levels, level, indicators, markers, marker, onPositionsChange, onPositionCancel, onPositionConfirm, confirmCancel, priceStep, sessions, highlights, timeZone, scale, grid, lastPrice, priceAxisProp: priceAxis, showVolume, variant, formatPrice, formatTime, formatVolume, onRangeChange, onHiddenIndicatorsChange, onHiddenGroupsChange });
 	const ctx = setCompCtx({ ...contextData, range: range ?? null, hidden: hiddenIndicators, hiddenGroups, positions });
 	// The chart shows only the parts passed as children, so a part left out is hidden.
 	const tooltipSettings = $derived(ctx.tooltipPart);
 	const infoSettings = $derived(ctx.infoPart);
 	const legendSettings = $derived(ctx.legendPart);
 	const legendPosition = $derived(legendSettings?.position ?? "top");
+	// The axes and crosshair always show, so a part left out keeps their default look.
+	const priceAxisSettings = $derived(ctx.priceAxisPart ?? {});
+	const timeAxisSettings = $derived(ctx.timeAxisPart ?? {});
+	const crosshairSettings = $derived(ctx.crosshairPart ?? {});
 	// The legend shows only when it has indicators or groups to toggle.
 	const hasLegendItems = $derived(indicators.length > 0 || ctx.groups.length > 0);
 	// Read out the focused candle while the keyboard drives the tooltip; pointer hovers stay quiet.
@@ -54,6 +60,8 @@
 		return `${ctx.formatCandleTime(ctx.activeIndex)}: open ${ctx.formatPriceValue(candle.open)}, high ${ctx.formatPriceValue(candle.high)}, low ${ctx.formatPriceValue(candle.low)}, close ${ctx.formatPriceValue(candle.close)}, ${changePercent >= 0 ? "+" : ""}${changePercent.toFixed(2)}%${markerNames.length ? `, ${markerNames.join(", ")}` : ""}`;
 	});
 	let probe: HTMLSpanElement | undefined = $state();
+	let priceProbe: HTMLSpanElement | undefined = $state();
+	let timeProbe: HTMLSpanElement | undefined = $state();
 	// Whether the axis text size has been read, so the plot draws once at its real size instead of jumping from the fallback.
 	let isMeasured = $state(false);
 	// Ready once the plot is measured and has candles to draw.
@@ -111,12 +119,16 @@
 		});
 	});
 
-	// Read the axis text size from CSS, so it follows `size` and the theme tokens.
+	// Read the chart and axis text sizes from CSS, so they follow the chart's `size`, each axis part's `size`, and the theme tokens.
 	$effect(() => {
 		void size;
-		// If the probe is not mounted yet: wait for it.
-		if (!probe) return;
+		void ctx.priceAxisPart?.size;
+		void ctx.timeAxisPart?.size;
+		// If the probes are not mounted yet: wait for them.
+		if (!probe || !priceProbe || !timeProbe) return;
 		ctx.fontSize = parseFloat(getComputedStyle(probe).fontSize) || 12;
+		ctx.priceFontSize = parseFloat(getComputedStyle(priceProbe).fontSize) || ctx.fontSize;
+		ctx.timeFontSize = parseFloat(getComputedStyle(timeProbe).fontSize) || ctx.fontSize;
 		isMeasured = true;
 	});
 
@@ -397,7 +409,7 @@
 					</g>
 				</g>
 				<Levels />
-				<Crosshair />
+				<CrosshairLines />
 			</svg>
 			{#if ctx.level && ctx.levelLines.length}
 				<LevelLines />
@@ -408,7 +420,12 @@
 			{#if ctx.placedPositions.length}
 				<PositionHandles />
 			{/if}
-			<PriceAxis />
+			<!-- The axes sit over the SVG, so their columns can take a background, border, and radius; the crosshair tags go last to cover the labels under them. -->
+			{#if ctx.priceAxis}
+				<PriceAxisView {...priceAxisSettings} />
+			{/if}
+			<TimeAxisView {...timeAxisSettings} />
+			<CrosshairView {...crosshairSettings} />
 		{/if}
 		<!-- The info and an overlay legend wait for the plot's width too, so they never paint squeezed into a column first. -->
 		{#if infoSettings && isMeasured && ctx.width > 0}
@@ -421,8 +438,10 @@
 		{#if tooltipSettings && ctx.activeIndex >= 0 && !ctx.isDragging}
 			<TooltipView {...tooltipSettings} />
 		{/if}
-		<!-- Hidden probe that resolves the axis text size token to pixels. -->
+		<!-- Hidden probes that resolve the chart and axis text size tokens to pixels. -->
 		<span class="candlestickChartProbe" bind:this={probe} aria-hidden="true"></span>
+		<span class="candlestickChartProbe" bind:this={priceProbe} data-size={ctx.priceAxisPart?.size} aria-hidden="true"></span>
+		<span class="candlestickChartProbe" bind:this={timeProbe} data-size={ctx.timeAxisPart?.size} aria-hidden="true"></span>
 	</div>
 
 	{#if legendSettings && hasLegendItems && legendPosition === "bottom"}
@@ -473,6 +492,15 @@
 		width: 0;
 		height: 0;
 		pointer-events: none;
+	}
+
+	/* An axis part's `size` sets its probe's text, matching the axis views */
+	.candlestickChartProbe[data-size="lg"] {
+		font-size: var(--text-sm);
+	}
+
+	.candlestickChartProbe:is([data-size="md"], [data-size="sm"], [data-size="xs"]) {
+		font-size: var(--text-xs);
 	}
 
 	/* Read by screen readers only */

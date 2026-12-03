@@ -2,6 +2,9 @@ export { default as CandlestickChart } from "./_.svelte";
 export { default as CandlestickChartTooltip } from "./tooltip.svelte";
 export { default as CandlestickChartInfo } from "./info.svelte";
 export { default as CandlestickChartLegend } from "./legend.svelte";
+export { default as CandlestickChartPriceAxis } from "./price-axis.svelte";
+export { default as CandlestickChartTimeAxis } from "./time-axis.svelte";
+export { default as CandlestickChartCrosshair } from "./crosshair.svelte";
 export { getSma, getEma, getBollinger, getVwap } from "./indicators.js";
 export { getDraftPosition, type DraftPositionOptions as CandlestickChartDraftPositionOptions } from "./positions.js";
 
@@ -296,6 +299,8 @@ export interface Props extends CompPropsWithChild<"figure"> {
 	grid?: boolean;
 	/** Marks the latest close with a dotted line and an axis tag, which follows live updates; defaults to `true` */
 	lastPrice?: boolean;
+	/** Side of the price axis, with its labels, the volume pane's highest value, and the price tags of levels, positions, the last price, and the crosshair: `right` follows the trading convention, `left` keeps the right edge clear for the latest candles, and `false` removes it to give its width to the candles; a `CandlestickChartPriceAxis` part's `side` overrides `right` and `left`; defaults to `right` */
+	priceAxis?: "right" | "left" | false;
 	/** Axis text, the plot height unless `--candlestick-chart-height` is set, and the size and radius of the parts that do not set their own; defaults to `md` */
 	size?: UiSize;
 	/** Formats prices on the axis, tags, tooltip, and table */
@@ -304,7 +309,7 @@ export interface Props extends CompPropsWithChild<"figure"> {
 	formatTime?: (time: Date, index: number) => string;
 	/** Formats volumes in the tooltip and table; compact numbers, such as 1.2K, when omitted */
 	formatVolume?: (volume: number) => string;
-	/** Parts to show, such as `CandlestickChartLegend`, `CandlestickChartTooltip`, and `CandlestickChartInfo`; a part left out is hidden */
+	/** Parts to show, such as `CandlestickChartLegend`, `CandlestickChartTooltip`, and `CandlestickChartInfo`, which are hidden when left out; and parts that restyle what always shows, `CandlestickChartPriceAxis`, `CandlestickChartTimeAxis`, and `CandlestickChartCrosshair`, which keep their default look when left out */
 	children: Snippet;
 	/** Shows the table of visible candles under the chart; screen readers always get it */
 	table?: boolean;
@@ -358,10 +363,107 @@ export interface LegendProps extends CompProps<"ul"> {
 	class?: CompProps<"ul">["class"];
 }
 
+/** Values a custom price axis `tick` snippet receives */
+export interface PriceTickSnippetProps {
+	/** Price of the label */
+	price: number;
+	/** Price after `formatPrice` */
+	text: string;
+}
+
+/** Values a custom price axis `tag` snippet receives */
+export interface PriceTagSnippetProps {
+	/** What the tag marks: a running `level`, the `last` close, or a `position` line */
+	kind: "level" | "last" | "position";
+	/** Price the tag marks */
+	price: number;
+	/** Price after `formatPrice`, with an arrow when the price sits above or below the visible range */
+	text: string;
+	/** Tag color after `kind` and `color` */
+	color: string;
+	/** `inside` when the price is on screen, and `above` or `below` when the tag pins to an edge */
+	placement: "above" | "below" | "inside";
+}
+
+/** Values a custom time axis `tick` snippet receives */
+export interface TimeTickSnippetProps {
+	/** Time of the label; past the latest candle it continues at the typical candle interval */
+	time: Date;
+	/** Index of the candle in `data`; past the latest candle it keeps counting */
+	index: number;
+	/** Label picked for the zoom level, such as "09:30" or "Sep 30" */
+	text: string;
+}
+
+/** Values a custom crosshair `tag` snippet receives */
+export interface CrosshairTagSnippetProps {
+	/** `price` for the tag on the price axis, and `time` for the tag on the time axis */
+	axis: "price" | "time";
+	/** Price or time after `formatPrice` or `formatTime` */
+	text: string;
+	/** Price under the pointer; only on the `price` tag */
+	price?: number;
+	/** Index of the hovered candle; only on the `time` tag */
+	index?: number;
+}
+
+/** Look of the price axis column, its labels, and the price tags of levels, positions, and the last price; leave it out for the default look */
+export interface PriceAxisProps extends Omit<CompProps<"div">, "children"> {
+	/** Side of the axis; overrides the chart's `priceAxis`, which still hides the axis with `false` */
+	side?: "right" | "left";
+	/** `default` is bare labels with a line along the plot, `secondary` a filled column, `outline` a bordered column, `ghost` bare labels with no line, and `card` a blurred see-through column; defaults to `default` */
+	variant?: "default" | "secondary" | "outline" | "ghost" | "card";
+	/** Label text and tag size; overrides the chart's `size` */
+	size?: UiSize;
+	/** Corner radius of the boxed column; its tags use one step smaller, and both are pills with `pill`; follows `size` when omitted */
+	rounded?: UiRounded;
+	/** Custom content for every price label, in place of its text */
+	tick?: Snippet<[PriceTickSnippetProps]>;
+	/** Custom content for every level, position, and last price tag, in place of its box and text; the column keeps its width from the default text, so wider content overflows it */
+	tag?: Snippet<[PriceTagSnippetProps]>;
+	/** Classes merged onto the column */
+	class?: CompProps<"div">["class"];
+}
+
+/** Look of the time axis row and its labels; leave it out for the default look */
+export interface TimeAxisProps extends Omit<CompProps<"div">, "children"> {
+	/** `default` is bare labels with a line under the plot, `secondary` a filled row, `outline` a bordered row, `ghost` bare labels with no line, and `card` a blurred see-through row; defaults to `default` */
+	variant?: "default" | "secondary" | "outline" | "ghost" | "card";
+	/** Label text and row height; overrides the chart's `size` */
+	size?: UiSize;
+	/** Corner radius of the boxed row; follows `size` when omitted */
+	rounded?: UiRounded;
+	/** Custom content for every time label, in place of its text */
+	tick?: Snippet<[TimeTickSnippetProps]>;
+	/** Classes merged onto the row */
+	class?: CompProps<"div">["class"];
+}
+
+/** Look of the crosshair lines and their price and time tags; leave it out for the default look */
+export interface CrosshairProps extends Omit<CompProps<"div">, "children"> {
+	/** Line style: `default` solid hairlines, `dashed`, or `dotted`; defaults to `default` */
+	variant?: "default" | "dashed" | "dotted";
+	/** Tag text and padding; overrides the chart's `size` */
+	size?: UiSize;
+	/** Corner radius of the tags; follows `size` when omitted */
+	rounded?: UiRounded;
+	/** Custom content for the price and time tags, in place of their box and text */
+	tag?: Snippet<[CrosshairTagSnippetProps]>;
+	/** Classes merged onto the layer that holds the tags */
+	class?: CompProps<"div">["class"];
+}
+
 export type CandlestickChartProps = Props;
 export type CandlestickChartTooltipProps = TooltipProps;
 export type CandlestickChartInfoProps = InfoProps;
 export type CandlestickChartLegendProps = LegendProps;
+export type CandlestickChartPriceAxisProps = PriceAxisProps;
+export type CandlestickChartTimeAxisProps = TimeAxisProps;
+export type CandlestickChartCrosshairProps = CrosshairProps;
+export type CandlestickChartPriceTickSnippetProps = PriceTickSnippetProps;
+export type CandlestickChartPriceTagSnippetProps = PriceTagSnippetProps;
+export type CandlestickChartTimeTickSnippetProps = TimeTickSnippetProps;
+export type CandlestickChartCrosshairTagSnippetProps = CrosshairTagSnippetProps;
 export type CandlestickChartCandle = Candle;
 export type CandlestickChartPriceLevel = PriceLevel;
 export type CandlestickChartIndicator = Indicator;
